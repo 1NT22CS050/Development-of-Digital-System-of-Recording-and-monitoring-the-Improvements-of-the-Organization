@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Master Dashboard</title>
+    <style>
+        body { font-family: Arial; background: #f2f2f2; }
+        .box {
+            width: 95%;
+            margin: 20px auto;
+            background: #fff;
+            padding: 20px;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 15px;
+        }
+        th, td {
+            border: 1px solid #ccc;
+            padding: 8px;
+            text-align: left;
+        }
+        th { background: #eee; }
+        td.editable { background: #f9f9f9; }
+        button { padding: 5px 10px; margin-right: 5px; }
+
+        .tabs { text-align: center; margin-bottom: 15px; }
+        .tabs button { padding: 8px 15px; margin: 0 5px; }
+
+        .filter { margin-bottom: 10px; }
+        .filter label { margin-right: 5px; font-weight: bold; }
+        .filter select { margin-right: 15px; }
+
+    </style>
+    <link rel="stylesheet" 
+          href="https://cdn.datatables.net/1.13.6/css/jquery.dataTables.min.css">
+</head>
+
+<body>
+
+<div class="tabs">
+    <button onclick="showTab('edit')">Edit Activities</button>
+    <button onclick="showTab('report')">General Report</button>
+</div>
+
+<!-- Edit Activities Tab -->
+<div class="box" id="editTab">
+    <h2>Edit Activities (Before Approver Approval)</h2>
+
+    <!-- Department Filter for Edit Tab -->
+    <div class="filter">
+        <label for="deptFilter">Filter by Department:</label>
+        <select id="deptFilter" onchange="loadEditable()">
+            <option value="ALL">ALL</option>
+        </select>
+        <button onclick="saveAllMasterEdits()" style="margin-left: 20px;">Save Changes</button>
+    </div>
+    <p id="editMsg" style="color: green; font-weight: bold;"></p>
+
+    <table>
+        <thead>
+            <tr>
+                <th>Sl No</th>
+                <th>Department</th>
+                <th>Activity</th>
+                <th>Target Date</th>
+                <th>Responsibility</th>
+                <th>Category</th>
+                <th>Benefits</th>
+                <th>Status</th>
+            </tr>
+        </thead>
+        <tbody id="editTable">
+            <!-- rows inserted dynamically -->
+        </tbody>
+    </table>
+</div>
+
+<!-- General Report Tab -->
+<div class="box" id="reportTab" style="display:none">
+    <h2>All Activities Report</h2>
+
+    <!-- Filters for Report Tab -->
+    <div class="filter">
+        <label for="reportDeptFilter">Department:</label>
+        <select id="reportDeptFilter" onchange="loadReport()">
+            <option value="ALL">ALL</option>
+        </select>
+
+        <label for="reportStatusFilter">Status:</label>
+        <select id="reportStatusFilter" onchange="loadReport()">
+            <option value="ALL">ALL</option>
+            <option value="PENDING_APPROVAL">PENDING_APPROVAL</option>
+            <option value="APPROVED">APPROVED</option>
+            <option value="REJECTED">REJECTED</option>
+        </select>
+    </div>
+
+    <table id="masterTable" class="display">
+        <thead>
+            <tr>
+                <th>ID</th>
+                <th>Department</th>
+                <th>Activity</th>
+                <th>Target Date</th>
+                <th>Responsibility</th>
+                <th>Category</th>
+                <th>Benefits</th>
+                <th>Status</th>
+            </tr>
+        </thead>
+        <tbody id="reportTable">
+            <!-- rows inserted dynamically -->
+        </tbody>
+    </table>
+</div>
+
+<script src="https://code.jquery.com/jquery-3.7.0.min.js"></script>
+<script src="https://cdn.datatables.net/1.13.6/js/jquery.dataTables.min.js"></script>
+<script>
+// Tabs switch
+function showTab(tab) {
+    editTab.style.display = tab === "edit" ? "block" : "none";
+    reportTab.style.display = tab === "report" ? "block" : "none";
+}
+
+// Load editable activities (PENDING only)
+// Load editable activities (PENDING only)
+function loadEditable() {
+    fetch("http://localhost:5240/api/activity/all")
+        .then(res => res.json())
+        .then(data => {
+            console.log("Received data for edit:", data);
+            const tableBody = document.getElementById("editTable");
+            tableBody.innerHTML = "";
+
+            // Fill department filter dynamically
+            const deptFilter = document.getElementById("deptFilter");
+            const departments = Array.from(new Set(data.map(a => a.DepartmentName).filter(d => d)));
+            deptFilter.innerHTML = '<option value="ALL">ALL</option>';
+            departments.forEach(d => {
+                const selected = deptFilter.value === d ? "selected" : "";
+                deptFilter.innerHTML += `<option value="${d}" ${selected}>${d}</option>`;
+            });
+
+            const selectedDept = deptFilter.value;
+
+            // Filter and sort by Id DESC (newest first)
+            const filtered = data.filter(a => 
+                a.Status === "PENDING_APPROVAL" &&
+                (selectedDept === "ALL" || a.DepartmentName === selectedDept)
+            ).sort((a, b) => b.Id - a.Id);
+
+            let slNo = 1;
+            filtered.forEach(a => {
+                const formattedDate = a.TargetDate
+                    ? new Date(a.TargetDate).toISOString().split("T")[0]
+                    : "";
+
+                tableBody.innerHTML += `
+                    <tr data-id="${a.Id}">
+                        <td>${slNo++}</td>
+                        <td>${a.DepartmentName || ''}</td>
+                        <td contenteditable="true" class="editable" data-field="aqipActivityPlanned">${a.AqipActivityPlanned || ''}</td>
+                        <td contenteditable="true" class="editable" data-field="targetDate">${formattedDate}</td>
+                        <td contenteditable="true" class="editable" data-field="responsibility">${a.Responsibility || ''}</td>
+                        <td contenteditable="true" class="editable" data-field="aqipCategory">${a.AqipCategory || ''}</td>
+                        <td contenteditable="true" class="editable" data-field="benefits">${a.Benefits || ''}</td>
+                        <td>${a.Status || ''}</td>
+                    </tr>
+                `;
+            });
+        })
+        .catch(err => console.error("Error loading editable activities:", err));
+}
+// Save all inline edits by MASTER
+// Save all inline edits by MASTER
+function saveAllMasterEdits() {
+    const rows = document.querySelectorAll("#editTable tr[data-id]");
+    
+    if (rows.length === 0) {
+        document.getElementById("editMsg").innerText = "No activities to save!";
+        return;
+    }
+    
+    let saveCount = 0;
+    let errorCount = 0;
+    
+    rows.forEach(tr => {
+        const id = tr.dataset.id;
+        
+        // Get department from the non-editable cell
+        const departmentCell = tr.querySelectorAll('td')[1]; // Department is 2nd column (index 1)
+        const departmentName = departmentCell.innerText;
+        
+        const aqipActivityPlanned = tr.querySelector(`[data-field='aqipActivityPlanned']`).innerText;
+        const targetDate = tr.querySelector(`[data-field='targetDate']`).innerText;
+        const responsibility = tr.querySelector(`[data-field='responsibility']`).innerText;
+        const aqipCategory = tr.querySelector(`[data-field='aqipCategory']`).innerText;
+        const benefits = tr.querySelector(`[data-field='benefits']`).innerText;
+        
+        const payload = {
+            AqipActivityPlanned: aqipActivityPlanned,
+            TargetDate: targetDate,
+            Responsibility: responsibility,
+            AqipCategory: aqipCategory,
+            Benefits: benefits,
+            DepartmentName: departmentName
+        };
+
+        console.log("Sending payload:", payload);
+
+        fetch(`http://localhost:5240/api/activity/master-update/${id}`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload)
+        })
+        .then(res => {
+            if (!res.ok) {
+                return res.text().then(text => {
+                    console.error("Server error response:", text);
+                    throw new Error(text);
+                });
+            }
+            return res.json();
+        })
+        .then(data => {
+            console.log("Success response:", data);
+            saveCount++;
+            if (saveCount + errorCount === rows.length) {
+                if (errorCount === 0) {
+                    document.getElementById("editMsg").innerText = "All changes saved successfully!";
+                    document.getElementById("editMsg").style.color = "green";
+                } else {
+                    document.getElementById("editMsg").innerText = `Saved ${saveCount}, Failed ${errorCount}`;
+                    document.getElementById("editMsg").style.color = "orange";
+                }
+                setTimeout(() => {
+                    document.getElementById("editMsg").innerText = "";
+                }, 3000);
+                loadEditable();
+                loadReport();
+            }
+        })
+        .catch(err => {
+            errorCount++;
+            console.error("Error details:", err);
+            if (saveCount + errorCount === rows.length) {
+                document.getElementById("editMsg").innerText = `Saved ${saveCount}, Failed ${errorCount}`;
+                document.getElementById("editMsg").style.color = "red";
+            }
+        });
+    });
+}
+// Load all activities for report
+// Load all activities for report
+function loadReport() {
+    fetch("http://localhost:5240/api/activity/all")
+        .then(res => res.json())
+        .then(data => {
+            console.log("Received data for report:", data);
+            const tableBody = document.getElementById("reportTable");
+            tableBody.innerHTML = "";
+
+            const reportDept = document.getElementById("reportDeptFilter").value;
+            const reportStatus = document.getElementById("reportStatusFilter").value;
+
+            // Fill department filter dynamically
+            const deptFilter = document.getElementById("reportDeptFilter");
+            const departments = Array.from(new Set(data.map(a => a.DepartmentName).filter(d => d)));
+            deptFilter.innerHTML = '<option value="ALL">ALL</option>';
+            departments.forEach(d => {
+                const selected = reportDept === d ? "selected" : "";
+                deptFilter.innerHTML += `<option value="${d}" ${selected}>${d}</option>`;
+            });
+
+            // Filter and sort by Id DESC (newest first)
+            const filtered = data.filter(a =>
+                (reportDept === "ALL" || a.DepartmentName === reportDept) &&
+                (reportStatus === "ALL" || a.Status === reportStatus)
+            ).sort((a, b) => b.Id - a.Id);
+
+            let slNo = 1;
+            filtered.forEach(a => {
+                const formattedDate = a.TargetDate
+                    ? new Date(a.TargetDate).toISOString().split("T")[0]
+                    : "";
+                tableBody.innerHTML += `
+                    <tr>
+                        <td>${slNo++}</td>
+                        <td>${a.DepartmentName || ''}</td>
+                        <td>${a.AqipActivityPlanned || ''}</td>
+                        <td>${formattedDate}</td>
+                        <td>${a.Responsibility || ''}</td>
+                        <td>${a.AqipCategory || ''}</td>
+                        <td>${a.Benefits || ''}</td>
+                        <td>${a.Status || ''}</td>
+                    </tr>
+                `;
+            });
+        })
+        .catch(err => console.error("Error loading report:", err));
+}
+
+// Initialize
+window.onload = () => {
+    showTab("edit");
+    loadEditable();
+    loadReport();
+};
+</script>
+
+</body>
+</html>

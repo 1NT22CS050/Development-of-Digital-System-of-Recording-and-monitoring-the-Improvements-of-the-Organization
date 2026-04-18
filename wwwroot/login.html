@@ -1,0 +1,98 @@
+<!-- login.html -->
+<!DOCTYPE html>
+<html>
+<head>
+    <title>AQIP Login</title>
+    <style>
+        body {
+            font-family: Arial;
+            background: #f2f2f2;
+        }
+        .login-box {
+            width: 300px;
+            margin: 100px auto;
+            background: white;
+            padding: 20px;
+            border-radius: 5px;
+        }
+        input, button {
+            width: 100%;
+            margin: 8px 0;
+            padding: 8px;
+        }
+        #msg {
+            color: red;
+            font-size: 14px;
+        }
+    </style>
+</head>
+<body>
+
+<div class="login-box">
+    <h3>AQIP Login</h3>
+    <input type="text" id="username" placeholder="Username">
+    <input type="password" id="password" placeholder="Password">
+    <input type="text" id="department" placeholder="Department">
+
+    <button onclick="login()">Login</button>
+    <p id="msg"></p>
+</div>
+
+<script>
+function login() {
+    const username = document.getElementById("username").value;
+    const password = document.getElementById("password").value;
+    const department = document.getElementById("department").value;
+
+    // Clear previous error
+    document.getElementById("msg").innerText = "";
+
+    // Validate inputs
+    if (!username || !password || !department) {
+        document.getElementById("msg").innerText = "Please fill all fields";
+        return;
+    }
+
+    fetch("http://localhost:5240/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+            username: username,
+            password: password,
+            department: department
+        })
+    })
+    .then(res => {
+        if (!res.ok) {
+            return res.text().then(text => {
+                throw new Error(text || "Login failed");
+            });
+        }
+        return res.json();
+    })
+    .then(data => {
+        // store logged-in user info
+        sessionStorage.setItem("username", data.username);
+        sessionStorage.setItem("department", data.department);
+        sessionStorage.setItem("role", data.role);
+
+        // 🔑 role-based redirect
+        if (data.role === "MASTER") {
+            window.location.href = "master.html";
+        } 
+        else if (data.role === "APPROVER") {
+            window.location.href = "approver.html";
+        } 
+        else {
+            window.location.href = "activity.html";
+        }
+    })
+    .catch((error) => {
+        console.error("Login error:", error);
+        document.getElementById("msg").innerText = "Invalid credentials";
+    });
+}
+</script>
+
+</body>
+</html>

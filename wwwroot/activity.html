@@ -1,0 +1,240 @@
+<!-- activity.html -->
+<!DOCTYPE html>
+<html>
+<head>
+    <title>AQIP Activity Entry</title>
+    <style>
+        body { font-family: Arial; background:#f2f2f2; }
+        .box { width: 500px; margin: 30px auto; background: #fff; padding: 20px; }
+        label { display:block; margin-top:10px; }
+        input, select, textarea { width: 100%; padding: 6px; margin-top: 5px; }
+        button { margin-top: 15px; padding: 8px 15px; }
+    </style>
+</head>
+<body>
+<div style="text-align:center; margin-bottom:15px;">
+    <button onclick="showTab('entry')">Activity Entry</button>
+    <button onclick="showTab('edit')">Edit Submitted</button>
+</div>
+
+<div class="box" id="entryTab">
+    <h2>Enter AQIP Activity</h2>
+
+    <label>Year</label>
+    <input id="year" type="number">
+
+    <label>AQIP Activity Planned</label>
+    <textarea id="activity"></textarea>
+
+    <label>Target Date</label>
+    <input id="targetDate" type="date">
+
+    <label>AQIP Category</label>
+    <select id="category" onchange="toggleOther()">
+        <option value="A">A</option>
+        <option value="B">B</option>
+        <option value="C">C</option>
+        <option value="D">D</option>
+        <option value="OTHER">Other</option>
+    </select>
+
+    <textarea id="otherCategory" placeholder="Enter category" style="display:none"></textarea>
+
+    <label>Benefits</label>
+    <textarea id="benefits"></textarea>
+
+    <label>Responsibility</label>
+    <input id="responsibility">
+
+    <button onclick="submitActivity()">Submit</button>
+    <p id="msg"></p>
+</div>
+
+<div id="editTab" style="display:none">
+    <div style="display:flex; justify-content:space-between; align-items:center;">
+        <h2>Edit Submitted Activities</h2>
+        <button onclick="saveAllUserEdits()">Save Changes</button>
+    </div>
+    <table border="1" width="100%">
+        <thead>
+            <tr>
+                <th>ID</th>
+                <th>Activity</th>
+                <th>Benefits</th>
+                <th>Status</th>
+            </tr>
+        </thead>
+        <tbody id="userTable"></tbody>
+    </table>
+</div>
+
+<script>
+const username = sessionStorage.getItem("username") || "testuser";
+const department = sessionStorage.getItem("department") || "IT";
+sessionStorage.setItem("username", username);
+sessionStorage.setItem("department", department);
+
+window.onload = function () {
+    showTab("entry");
+    loadUserActivities();
+};
+
+function showTab(tab) {
+    document.getElementById("entryTab").style.display = tab === "entry" ? "block" : "none";
+    document.getElementById("editTab").style.display = tab === "edit" ? "block" : "none";
+}
+
+// Toggle OTHER category
+function toggleOther() {
+    const cat = document.getElementById("category");
+    document.getElementById("otherCategory").style.display = cat.value === "OTHER" ? "block" : "none";
+}
+
+// Submit AQIP Activity
+// Submit AQIP Activity
+function submitActivity() {
+    const catSelect = document.getElementById("category");
+    const cat = catSelect.value === "OTHER"
+        ? document.getElementById("otherCategory").value
+        : catSelect.value;
+
+    const activityField = document.getElementById("activity");
+    const targetDateField = document.getElementById("targetDate");
+    const responsibilityField = document.getElementById("responsibility");
+    const benefitsField = document.getElementById("benefits");
+
+    if (!activityField.value || !targetDateField.value || !responsibilityField.value) {
+        alert("Please fill Activity, Target Date, and Responsibility.");
+        return;
+    }
+
+    fetch("http://localhost:5240/api/activity/create", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+            AqipActivityPlanned: activityField.value,
+            TargetDate: targetDateField.value,
+            Responsibility: responsibilityField.value,
+            AqipCategory: cat || "A",
+            Benefits: benefitsField.value || "",
+            DepartmentName: department,
+            CreatedBy: username
+        })
+    })
+    .then(res => {
+        if (!res.ok) {
+            return res.json().then(errorData => {
+                console.error("Server Error:", errorData);
+                throw new Error(JSON.stringify(errorData));
+            });
+        }
+        return res.json();
+    })
+    .then(data => {
+        document.getElementById("msg").innerText = data.message || "Submitted for approval";
+        loadUserActivities();
+    })
+    .catch(err => {
+        console.error("Submission error:", err);
+        document.getElementById("msg").innerText = "Submission failed - check console";
+    });
+}
+
+// Load user's activities
+
+// Load user's activities
+// Load user's activities
+function loadUserActivities(){
+    fetch("http://localhost:5240/api/activity/user?username=" + username)
+    .then(res => {
+        if (!res.ok) {
+            return res.text().then(text => {
+                console.error("Server returned error:", text);
+                throw new Error("HTTP error! status: " + res.status);
+            });
+        }
+        return res.json();
+    })
+    .then(data => {
+        console.log("Received data:", data);
+        
+        // Sort by Id DESC (newest first)
+        data.sort((a, b) => b.Id - a.Id);
+        
+        const table = document.getElementById("userTable");
+        table.innerHTML = "";
+        
+        let slNo = 1;
+        data.forEach(a => {
+            table.innerHTML += `
+                <tr data-id="${a.Id}">
+                    <td>${slNo++}</td>
+                    <td>${a.AqipActivityPlanned || ''}</td>
+                    <td contenteditable="true" data-field="benefits">${a.Benefits || ''}</td>
+                    <td>${a.Status || ''}</td>
+                </tr>
+            `;
+        });
+    })
+    .catch(err => console.error("Error loading user activities:", err));
+}
+
+// Save inline edits for benefits (user only edits benefits)
+// Save inline edits for benefits (user only edits benefits)
+function saveAllUserEdits() {
+    const rows = document.querySelectorAll("#userTable tr");
+    
+    if (rows.length === 0) {
+        alert("No activities to save!");
+        return;
+    }
+    
+    let saveCount = 0;
+    let errorCount = 0;
+    
+    rows.forEach(tr => {
+        const id = tr.dataset.id;
+        const benefitsCell = tr.querySelector(`[data-field='benefits']`);
+        
+        const payload = {
+            Benefits: benefitsCell.innerText
+        };
+
+        fetch(`http://localhost:5240/api/activity/user-update/${id}`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload)
+        })
+        .then(res => {
+            if (!res.ok) {
+                throw new Error("Update failed");
+            }
+            return res.json();
+        })
+        .then(data => {
+            saveCount++;
+            if (saveCount + errorCount === rows.length) {
+                if (errorCount === 0) {
+                    document.getElementById("msg").innerText = "All changes saved successfully!";
+                } else {
+                    document.getElementById("msg").innerText = `Saved ${saveCount}, Failed ${errorCount}`;
+                }
+                setTimeout(() => {
+                    document.getElementById("msg").innerText = "";
+                }, 3000);
+                loadUserActivities();
+            }
+        })
+        .catch(err => {
+            errorCount++;
+            console.error(err);
+            if (saveCount + errorCount === rows.length) {
+                document.getElementById("msg").innerText = `Saved ${saveCount}, Failed ${errorCount}`;
+            }
+        });
+    });
+}
+</script>
+
+</body>
+</html>

@@ -1,0 +1,270 @@
+<!-- approver.html -->
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Approver Dashboard</title>
+    <style>
+        body { font-family: Arial; background:#f2f2f2; }
+        .box {
+            width: 90%;
+            margin: 30px auto;
+            background: #fff;
+            padding: 20px;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 15px;
+        }
+        th, td {
+            border: 1px solid #ccc;
+            padding: 8px;
+            text-align: left;
+        }
+        th { background: #eee; }
+        td.editable { background:#f9f9f9; }
+        button { padding: 5px 10px; margin-right: 5px; }
+
+        label {
+    display: block;
+    margin-top: 12px;
+    font-weight: bold;
+}
+
+input, select, textarea {
+    display: block;
+    width: 100%;
+    margin-top: 6px;
+}
+
+#entryTab {
+    max-width: 600px;
+    margin: auto;
+}
+
+    </style>
+</head>
+<body>
+    <div style="text-align:center; margin:15px;">
+    <button onclick="showTab('entry')">Activity Entry</button>
+    <button onclick="showTab('approve')">Approve Activities</button>
+</div>
+
+<div class="box" id="entryTab" style="display:none">
+    <h2>Enter AQIP Activity</h2>
+
+    <label>Department</label>
+    <input id="dept" readonly>
+
+    <label>Year</label>
+    <input id="year" type="number">
+
+    <label>AQIP Activity Planned</label>
+    <textarea id="activity"></textarea>
+
+    <label>Target Date</label>
+    <input id="targetDate" type="date">
+
+    <label>AQIP Category</label>
+    <select id="category" onchange="toggleOther()">
+        <option value="A">A</option>
+        <option value="B">B</option>
+        <option value="C">C</option>
+        <option value="D">D</option>
+        <option value="OTHER">Other</option>
+    </select>
+
+    <textarea id="otherCategory" placeholder="Enter category"
+              style="display:none"></textarea>
+
+    <label>Benefits</label>
+    <textarea id="benefits"></textarea>
+
+    <label>Responsibility</label>
+    <input id="responsibility">
+
+    <button onclick="submitActivity()">Submit</button>
+    <p id="msg"></p>
+</div>
+
+
+
+<div class="box" id="approveTab">
+    <h2>Pending AQIP Approvals</h2>
+
+    <table>
+        <thead>
+            <tr>
+                <th>Sl No</th>
+                <th>AQIP Activity Planned</th>
+                <th>Target Date</th>
+                <th>Responsibility</th>
+                <th>Category</th>
+                <th>Benefits</th>
+                <th>Status</th>
+                <th>Action</th>
+            </tr>
+        </thead>
+        <tbody id="activityTable">
+            <!-- rows will be inserted dynamically -->
+        </tbody>
+    </table>
+</div>
+
+<script>
+
+// Ensure sessionStorage has username and department
+window.onload = () => {
+    if (!sessionStorage.getItem("username")) {
+        sessionStorage.setItem("username", "approver1"); // Replace with real approver username
+    }
+    if (!sessionStorage.getItem("department")) {
+        sessionStorage.setItem("department", "IT"); // Replace with approver's department
+    }
+
+    dept.value = sessionStorage.getItem("department");
+    showTab("approve");
+    loadPending();
+};
+
+function showTab(tab) {
+    entryTab.style.display = tab === "entry" ? "block" : "none";
+    approveTab.style.display = tab === "approve" ? "block" : "none";
+}
+
+// Load pending activities for this department
+// Load pending activities for this department
+function loadPending() {
+    const deptName = sessionStorage.getItem("department");
+    fetch("http://localhost:5240/api/activity/pending")
+        .then(res => {
+            if (!res.ok) {
+                return res.text().then(text => {
+                    console.error("Server returned error:", text);
+                    throw new Error("HTTP error! status: " + res.status);
+                });
+            }
+            return res.json();
+        })
+        .then(data => {
+            console.log("Received pending data:", data);
+            
+            // Sort by Id DESC (newest first)
+            data.sort((a, b) => b.Id - a.Id);
+            
+            const table = document.getElementById("activityTable");
+            table.innerHTML = "";
+
+            let slNo = 1;
+            data.forEach(a => {
+                const formattedDate = a.TargetDate
+                    ? new Date(a.TargetDate).toISOString().split("T")[0]
+                    : "";
+                table.innerHTML += `
+                    <tr data-id="${a.Id}">
+                        <td>${slNo++}</td>
+                        <td contenteditable="false" data-field="aqipActivityPlanned">${a.AqipActivityPlanned || ''}</td>
+                        <td contenteditable="false" data-field="targetDate">${formattedDate}</td>
+                        <td contenteditable="false" data-field="responsibility">${a.Responsibility || ''}</td>
+                        <td contenteditable="false" data-field="aqipCategory">${a.AqipCategory || ''}</td>
+                        <td contenteditable="true" class="editable" data-field="benefits">${a.Benefits || ''}</td>
+                        <td contenteditable="true" class="editable" data-field="status">${a.Status || ''}</td>
+                        <td>
+                            <button onclick="approve(${a.Id})">Approve</button>
+                            <button onclick="reject(${a.Id})">Reject</button>
+                        </td>
+                    </tr>
+                `;
+            });
+        })
+        .catch(err => console.error("Error loading activities:", err));
+}
+
+// Approve activity
+function approve(id) {
+    const approver = sessionStorage.getItem("username");
+    fetch("http://localhost:5240/api/activity/approve/" + id, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ approvedBy: approver })
+    })
+    .then(() => loadPending())
+    .catch(err => console.error("Error approving:", err));
+}
+
+// Reject activity
+function reject(id) {
+    const approver = sessionStorage.getItem("username");
+    fetch("http://localhost:5240/api/activity/reject/" + id, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ approvedBy: approver })
+    })
+    .then(() => loadPending())
+    .catch(err => console.error("Error rejecting:", err));
+}
+function submitActivity() {
+    const activityField = document.getElementById("activity");
+    const targetDateField = document.getElementById("targetDate");
+    const responsibilityField = document.getElementById("responsibility");
+    const categoryField = document.getElementById("category");
+    const otherCategoryField = document.getElementById("otherCategory");
+    const benefitsField = document.getElementById("benefits");
+    const deptField = document.getElementById("dept");
+
+    const categoryValue = categoryField.value === "OTHER"
+        ? otherCategoryField.value
+        : categoryField.value;
+
+    if (!activityField.value ||
+        !targetDateField.value ||
+        !responsibilityField.value) {
+
+        document.getElementById("msg").innerText =
+            "Please fill Activity, Target Date and Responsibility.";
+        return;
+    }
+
+    const activityData = {
+        AqipActivityPlanned: activityField.value,
+        TargetDate: targetDateField.value,
+        Responsibility: responsibilityField.value,
+        AqipCategory: categoryValue || "A",
+        Benefits: benefitsField.value || "",
+        DepartmentName: deptField.value,
+        CreatedBy: sessionStorage.getItem("username")
+    };
+
+    fetch("http://localhost:5240/api/activity/create", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(activityData)
+    })
+    .then(res => {
+        if (!res.ok) {
+            return res.json().then(errorData => {
+                console.error("Server Error:", errorData);
+                throw new Error(JSON.stringify(errorData));
+            });
+        }
+        return res.json();
+    })
+    .then(() => {
+        document.getElementById("msg").innerText = "Submitted successfully!";
+        loadPending();
+    })
+    .catch(err => {
+        document.getElementById("msg").innerText = "Error submitting activity.";
+        console.error(err);
+    });
+}
+
+function toggleOther() {
+    const cat = document.getElementById("category");
+    document.getElementById("otherCategory").style.display = cat.value === "OTHER" ? "block" : "none";
+}
+
+</script>
+
+</body>
+</html>
